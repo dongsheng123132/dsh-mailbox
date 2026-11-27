@@ -7,7 +7,7 @@
  * - 默认只读：只读档案目录，不写原文件、不联网、不需要 OAuth。
  */
 
-import { loadArchive, groupThreads } from './lib/archive.mjs'
+import { loadArchive, scanArchive, groupThreads } from './lib/archive.mjs'
 import { triageAll, bucketLabel } from './lib/triage.mjs'
 import { buildExport } from './lib/export.mjs'
 import { renderMarkdown, renderBrief } from './lib/report.mjs'
@@ -130,6 +130,25 @@ export function createToolDefinition(config = {}) {
     async execute(args, exec) {
       const root = resolveRoot(args.root, settings)
       guardRoot(root, args.allow_home ?? settings.allowHome)
+
+      // scan 只清点：逐封流式读，不把整个档案装进内存（10 万封级别也跑得动）
+      if (args.action === 'scan') {
+        const lean = await scanArchive(root)
+        const notes = []
+        if (lean.stats.skipped?.length) {
+          notes.push(`跳过 ${lean.stats.skipped.length} 项（超限/不可读），详见 stats.skipped`)
+        }
+        return {
+          tool: 'dsh_mailbox',
+          version: VERSION,
+          action: 'scan',
+          readOnly: true,
+          root,
+          stats: lean.stats,
+          notes,
+          summary: `文件 ${lean.stats.files} · 邮件 ${lean.stats.total} · 去重后 ${lean.stats.unique} · 附件 ${lean.stats.attachments}`,
+        }
+      }
 
       const archive = await loadArchive(root)
       const base = {

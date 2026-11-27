@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.1 — 2026-11-28
+
+修 bug：10 万封级别的 `scan` 不再把整个档案读进内存（原来必 OOM）。
+
+**复现**：100,000 封 / 65MB 的 mbox，`node --max-old-space-size=64 lib/cli.mjs scan` → `FATAL ERROR: Reached heap limit`；不加限制时峰值 RSS 620MB。
+
+**修复**
+- `scan` 改为逐封流式读取（`node:fs` 的 `createReadStream` + `node:readline`），新增 `iterateMbox()` 异步生成器，一次只持有一封邮件。
+- 清点时去重不再保留 Message-ID 原串，改存 64 位 FNV-1a 指纹（新增 `fingerprint()`）：10 万个字符串连 Set 槽位是压垮堆的主因。
+  代价写进 README：碰撞会被当成重复，概率约 n²/2^65（10 万封 ≈ 3e-13）；`triage` 等动作仍按原串精确去重。
+- `dsh_mailbox` 工具的 `scan` 走同一条流式路径，不再先整档载入。
+
+**实测（100,000 封 / 65MB mbox）**
+- `scan`：1.6s，峰值 RSS 108MB，`--max-old-space-size=64` 通过。
+- `triage`：仍为整档载入，峰值 RSS 约 600MB——这一条写进 README 的边界，不在本次改动范围。
+
+**测试**
+- 105 → 108 条。`test/large-scan.test.mjs` 三条：64MB 堆下清点 10 万封（先失败后通过）、`scanArchive` 与 `loadArchive` 统计口径逐项一致、`iterateMbox` 逐封产出。
+
 ## 0.3.0 — 2026-11-21
 
 新动作 `export`：把分诊结果导成 CSV 待办表（Excel / Numbers / 飞书表格直接打开）。
